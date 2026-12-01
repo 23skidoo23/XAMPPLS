@@ -38,3 +38,10 @@ Para ejecutarlo oculto sin reiniciar, haz doble clic en `iniciar-oculto.vbs`.
 - `-Generar` vuelve a crear `intento-sintetico.wav` (no toca tus sonidos).
 - `-Probar -ProbarFallo` reproduce el intento y luego el fallo.
 - `-IntentoMinimoMs 1500`: tiempo mínimo que suena el intento aunque MySQL cargue muy rápido.
+
+
+## Créditos
+
+-hweg
+
+-23skidoo
