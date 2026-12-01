@@ -1,5 +1,9 @@
 # Motor MySQL XAMPP
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Conductor manejando con el logo de XAMPP en el tablero" width="360">
+</p>
+
 Sonido de auto para el MySQL de XAMPP (`mysqld.exe`):
 
 1. **Mientras MySQL carga** suena en bucle el intento de arranque (`intento.wav`, "rrr-rrr-rrr").
