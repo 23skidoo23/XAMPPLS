@@ -31,10 +31,23 @@ powershell -ExecutionPolicy Bypass -File .\motor-mysql.ps1 -QuitarInicio
 
 Para ejecutarlo oculto sin reiniciar, haz doble clic en `iniciar-oculto.vbs`.
 
+## Tablero (sin abrir XAMPP)
+
+Doble clic en `abrir-panel.vbs`: abre un tablero con un botón **ENGINE START/STOP** para MySQL y otro para Apache.
+
+- Gris = apagado, ámbar parpadeando = arrancando/apagando, verde = encendido, rojo = no arrancó.
+- También muestra lo que prendas o apagues desde el panel de XAMPP.
+- Al abrirse lanza los vigilantes de sonidos (uno para MySQL y otro para Apache, `-Proceso httpd`) si no estaban corriendo.
+- Si Apache queda en rojo, revisa que nada más use el puerto 80 (por ejemplo IIS: `iisreset /stop` como administrador).
+- Cerrar el tablero **no** apaga los servicios.
+- MySQL se apaga con `mysqladmin -u root shutdown`; si root tiene contraseña, a los 8 s se fuerza el cierre (como hace XAMPP).
+
+`.\panel-auto.ps1 -Autoprueba` revisa la lógica de estados.
+
 ## Cambiar el sonido
 
 - Reemplaza `intento.wav` o `fallo.wav` por cualquier `.wav` que quieras, o usa `-SonidoIntento C:\ruta\a.wav`.
 - `arranque.wav` es opcional: si lo borras, cuando MySQL inicia el intento solo se detiene.
 - `-Generar` vuelve a crear `intento-sintetico.wav` (no toca tus sonidos).
 - `-Probar -ProbarFallo` reproduce el intento y luego el fallo.
-- `-IntentoMinimoMs 1500`: tiempo mínimo que suena el intento aunque MySQL cargue muy rápido.
+- `-IntentoMinimoMs 1500`: tiempo mínimo que suena el intento aunque MySQL cargue muy rápido (por defecto 0: el arranque suena justo cuando MySQL está listo).

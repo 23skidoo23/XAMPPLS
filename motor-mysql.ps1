@@ -7,6 +7,7 @@
 
   Uso:
     .\motor-mysql.ps1                  # vigila MySQL (Ctrl+C para salir)
+    .\motor-mysql.ps1 -Proceso httpd   # vigila Apache (puerto de httpd.conf)
     .\motor-mysql.ps1 -Probar          # reproduce el intento + el final fallido (o arranque.wav si existe)
     .\motor-mysql.ps1 -Probar -ProbarFallo   # reproduce intento + fallo
     .\motor-mysql.ps1 -Generar         # crea intento-sintetico.wav
@@ -22,7 +23,7 @@ param(
     [string]$Proceso = 'mysqld',
     [int]$Puerto = 0,                 # 0 = leerlo de C:\xampp\mysql\bin\my.ini (o 3306)
     [int]$IntervaloMs = 250,
-    [int]$IntentoMinimoMs = 1500,     # el intento suena al menos esto, aunque MySQL cargue rapido
+    [int]$IntentoMinimoMs = 0,        # el intento suena al menos esto, aunque MySQL cargue rapido (0 = tiempo real)
     [int]$IntentoMaximoS = 60,        # si no carga en este tiempo, se rinde
     [switch]$Probar,
     [switch]$Generar,
@@ -158,6 +159,9 @@ if ($Probar) {
 # ---------------------------------------------------------------------------
 # Deteccion de MySQL
 # ---------------------------------------------------------------------------
+$esMySql = $Proceso -eq 'mysqld'
+$Nombre = if ($esMySql) { 'MySQL' } elseif ($Proceso -eq 'httpd') { 'Apache' } else { $Proceso }
+
 if ($Puerto -le 0) {
     $Puerto = 3306
     $ini = 'C:\xampp\mysql\bin\my.ini'
@@ -169,9 +173,17 @@ if ($Puerto -le 0) {
 
 function Test-ProcesoVivo { [bool](Get-Process -Name $Proceso -ErrorAction SilentlyContinue) }
 
+# Otros servicios (Apache): listos cuando el propio proceso tiene un puerto abierto.
+# Conectarse al puerto no basta: otro programa (p.ej. IIS en el 80) puede contestar por el.
+function Test-Escuchando {
+    $ids = (Get-Process -Name $Proceso -ErrorAction SilentlyContinue).Id
+    [bool]($ids -and (Get-NetTCPConnection -State Listen -OwningProcess $ids -ErrorAction SilentlyContinue))
+}
+
 # MySQL abre el puerto ANTES de terminar de iniciar (y puede caerse despues),
 # asi que solo cuenta como listo si responde con su saludo del protocolo.
 function Test-MySqlListo {
+    if (-not $esMySql) { return Test-Escuchando }
     $c = New-Object System.Net.Sockets.TcpClient
     try {
         $t = $c.ConnectAsync('127.0.0.1', $Puerto)
@@ -196,12 +208,12 @@ function Hora { Get-Date -Format HH:mm:ss }
 # ---------------------------------------------------------------------------
 # Vigilante (una sola instancia)
 # ---------------------------------------------------------------------------
-$mutex = New-Object System.Threading.Mutex($false, 'Global\MotorMySQLXampp')
+$mutex = New-Object System.Threading.Mutex($false, "Global\MotorXampp_$Proceso")
 if (-not $mutex.WaitOne(0)) { Write-Host "Ya hay otra instancia corriendo."; return }
 
 try {
     $corriendo = Test-ProcesoVivo
-    Write-Host "Vigilando '$Proceso.exe' en el puerto $Puerto (ahora: $(if ($corriendo) {'encendido'} else {'apagado'})). Ctrl+C para salir."
+    Write-Host "Vigilando '$Proceso.exe' (ahora: $(if ($corriendo) {'encendido'} else {'apagado'})). Ctrl+C para salir."
 
     while ($true) {
         Start-Sleep -Milliseconds $IntervaloMs
@@ -209,7 +221,7 @@ try {
 
         if ($ahora -and -not $corriendo) {
             # --- Fase 1: intento de arranque mientras carga ---
-            Write-Host "$(Hora)  MySQL cargando...  rrr-rrr-rrr"
+            Write-Host "$(Hora)  $Nombre cargando...  rrr-rrr-rrr"
             $playerIntento.PlayLooping()
             $reloj = [Diagnostics.Stopwatch]::StartNew()
             $resultado = 'timeout'
@@ -221,26 +233,27 @@ try {
             # que el intento se alcance a escuchar aunque MySQL cargue muy rapido
             $resta = $IntentoMinimoMs - $reloj.ElapsedMilliseconds
             if ($resultado -eq 'listo' -and $resta -gt 0) { Start-Sleep -Milliseconds $resta }
-            # si "arranco" pero se cae enseguida, tambien es un fallo
+            $playerIntento.Stop()
+
+            # --- Fase 2: arranque, en cuanto MySQL esta listo ---
+            # si "arranco" pero se cae enseguida, tambien es un fallo: se corta el arranque y suena el fallo
             if ($resultado -eq 'listo') {
+                if ($playerArranque) { $playerArranque.Play() }
                 $gracia = [Diagnostics.Stopwatch]::StartNew()
                 while ($gracia.ElapsedMilliseconds -lt 3000) {
-                    if (-not (Test-ProcesoVivo)) { $resultado = 'fallo'; break }
+                    if (-not (Test-ProcesoVivo)) { $resultado = 'fallo'; if ($playerArranque) { $playerArranque.Stop() }; break }
                     Start-Sleep -Milliseconds 150
                 }
             }
-            $playerIntento.Stop()
-
-            # --- Fase 2: arranque ---
             switch ($resultado) {
-                'listo'   { Write-Host "$(Hora)  MySQL iniciado en $([int]$reloj.Elapsed.TotalSeconds)s  "; if ($playerArranque) { $playerArranque.PlaySync() } }
-                'fallo'   { Write-Host "$(Hora)  MySQL se cerro mientras cargaba (no arranco)"; if ($playerFallo) { $playerFallo.PlaySync() } }
-                'timeout' { Write-Host "$(Hora)  MySQL no respondio en el puerto $Puerto tras $IntentoMaximoS s" }
+                'listo'   { Write-Host "$(Hora)  $Nombre iniciado en $([int]$reloj.Elapsed.TotalSeconds)s  " }
+                'fallo'   { Write-Host "$(Hora)  $Nombre se cerro mientras cargaba (no arranco)"; if ($playerFallo) { $playerFallo.PlaySync() } }
+                'timeout' { Write-Host "$(Hora)  $Nombre no respondio tras $IntentoMaximoS s" }
             }
             $ahora = Test-ProcesoVivo
         }
         elseif (-not $ahora -and $corriendo) {
-            Write-Host "$(Hora)  MySQL se detuvo"
+            Write-Host "$(Hora)  $Nombre se detuvo"
         }
         $corriendo = $ahora
     }
